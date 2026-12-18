@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="mt-4" style="max-width: 480px;">
+    <h2>Sort</h2>
+
+    {% if sync_error %}
+    <div class="alert alert-warning">
+        Saved here, not on Drive yet: {{ sync_error }}
+        <a href="/sync" class="js-sync alert-link">Try syncing again</a>
+    </div>
+    {% endif %}
+    {% if skipped %}
+    <div class="alert alert-warning">
+        {{ skipped }} change{{ 's' if skipped != 1 }} couldn't be applied, because the same words were changed on the phone.
+        <a href="/sync/result" class="alert-link">See which</a>
+    </div>
+    {% endif %}
+
+    <table class="table align-middle">
+        <tbody>
+        {% for row in rows %}
+        <tr>
+            <td>{% if row.theme_id %}<a href="/words/{{ row.theme_id }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</td>
+            <td class="text-muted small">{{ row.hint }}</td>
+            <td class="text-end text-success">{% if row.added %}+{{ row.added }}{% endif %}</td>
+            <td class="text-end">{{ row.count }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="progress mb-3" style="height: 8px;">
+        <div class="progress-bar" role="progressbar" style="width: {{ percent }}%"></div>
+    </div>
+
+    {% if remaining %}
+    <a id="continue-btn" href="/sort/play" class="btn btn-primary btn-lg">
+        {{ 'Next' if round_done else 'Sort' }} {{ [round_size, remaining] | min }}
+    </a>
+    {% else %}
+    <p>Every word is sorted.</p>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('keydown', (e) => {
+    const btn = document.getElementById('continue-btn');
+    if (e.key === 'Enter' && btn && !e.target.closest('a, button')) btn.click();
+});
+</script>
+{% endblock %}

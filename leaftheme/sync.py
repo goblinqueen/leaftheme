@@ -12,6 +12,9 @@ skip too (their `from` is the skipped change's `to`, which never reached G).
 Notes are compared one by one (by note uid), so different notes on a word never conflict. Deleting
 a word is skipped if its notes changed on Drive.
 
+A theme added here is added to Drive's copy too. If Drive already has one with the same name, that
+one is used instead, and changes pointing at ours are redirected to it.
+
 Extra rules: Finnish spellings stay unique (an add or spelling edit that would clash with
 another word on Drive is skipped), and a change pointing at a theme that no longer exists is
 skipped. Applied changes go through the Dictionary mutators, so modified dates are bumped and
@@ -164,7 +167,17 @@ def replay(d, ops):
     removed_notes — (kind, uid) of deleted notes and note groups (all belong in removed.txt).
     """
     applied, skipped, removed_uids, removed_notes = 0, [], [], []
+    theme_uids = {}  # our uid of a new theme → uid of the same-named theme already on Drive
     for op in ops:
+        op = _redirect_themes(op, theme_uids)
+        if op['field'] == 'new_theme':
+            existing = d.theme_by_uid(op['uid']) or d.theme_by_name(op['to'])
+            if existing is None:
+                d.add_theme(op['to'], uid=op['uid'])
+            elif existing.uid != op['uid']:
+                theme_uids[op['uid']] = existing.uid
+            applied += 1
+            continue
         outcome = _apply(d, op, removed_uids, removed_notes)
         if isinstance(outcome, Skipped):
             skipped.append(outcome)
@@ -172,6 +185,18 @@ def replay(d, ops):
             applied += 1
     d.ops.clear()  # the replay's own mutations are not new local changes
     return ReplayResult(applied, skipped, removed_uids, removed_notes)
+
+
+def _redirect_themes(op, theme_uids):
+    """Return op with its theme uids replaced according to theme_uids."""
+    def redirect(value):
+        if op['field'] == 'theme':
+            return theme_uids.get(value, value)
+        if op['field'] == 'word' and value:
+            return {**value, 'theme': theme_uids.get(value['theme'], value['theme'])}
+        return value
+
+    return {**op, 'from': redirect(op['from']), 'to': redirect(op['to'])} if theme_uids else op
 
 
 def _apply(d, op, removed_uids, removed_notes):

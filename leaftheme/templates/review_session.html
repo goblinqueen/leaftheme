@@ -3,7 +3,7 @@
 {% block content %}
 <div class="mt-4 mb-3">
     <small id="progress-text" class="text-muted"></small>
-    <small class="text-muted ms-3">({{ total_due }} due total)</small>
+    <small class="text-muted ms-3">({{ status }})</small>
     <div class="progress mt-1" style="height: 6px;">
         <div id="progress-bar" class="progress-bar" role="progressbar" style="width: 0%"></div>
     </div>
@@ -18,16 +18,22 @@
             <button id="btn-reveal" class="btn btn-outline-secondary">Reveal <kbd>Enter</kbd></button>
         </div>
 
-        <!-- Translation + SM-2 rating buttons -->
+        <!-- Translation, examples and rating buttons -->
         <div id="rating-area" class="d-none mt-3">
             <p id="translation-display" class="fs-4 mb-4"></p>
-            <p class="text-muted small">How well did you know this?</p>
-            <button class="btn btn-success me-2 btn-rating" data-rating="3">Easy <kbd>Enter</kbd></button>
-            <button class="btn btn-primary me-2 btn-rating" data-rating="2">Good <kbd>1</kbd></button>
-            <button class="btn btn-warning me-2 btn-rating" data-rating="1">Hard <kbd>2</kbd></button>
-            <button class="btn btn-danger btn-rating" data-rating="0">Fail <kbd>3</kbd></button>
+            <div id="examples" class="text-start text-muted small mb-4 overflow-auto" style="max-height: 200px;"></div>
+            <p class="text-muted small">{{ question }}</p>
+            {% for rating, label, style in ratings %}
+            {% set key = 'Enter' if loop.first else loop.index0 | string %}
+            <button class="btn btn-{{ style }} {% if not loop.last %}me-2 {% endif %}btn-rating" data-rating="{{ rating }}" data-key="{{ key }}">{{ label }} <kbd>{{ key }}</kbd></button>
+            {% endfor %}
         </div>
     </div>
+</div>
+
+<div id="save-error" class="alert alert-warning mx-auto mt-3 d-none" style="max-width: 500px;">
+    <span id="save-error-text"></span>
+    <button id="btn-retry" class="btn btn-sm btn-warning ms-2">Try again</button>
 </div>
 
 <div class="text-center mt-2">
@@ -38,8 +44,8 @@
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     const words = JSON.parse(document.getElementById('words-data').textContent);
-    const themeId = {{ theme_id | tojson }};
-    const direction = {{ (direction or 'forward') | tojson }};
+    const submitUrl = {{ submit_url | tojson }};
+    const payload = {{ payload | tojson }};
     let currentIndex = 0;
     const results = {};
 
@@ -49,6 +55,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const revealBtn = document.getElementById('btn-reveal');
     const ratingArea = document.getElementById('rating-area');
     const translationDisplay = document.getElementById('translation-display');
+    const examples = document.getElementById('examples');
     const progressBar = document.getElementById('progress-bar');
     const progressText = document.getElementById('progress-text');
     const undoBtn = document.getElementById('btn-undo');
@@ -66,6 +73,13 @@ document.addEventListener('DOMContentLoaded', () => {
         wordDisplay.textContent = w.word;
         wordDisplay.href = '/word/' + w.word_id;
         translationDisplay.textContent = w.translation;
+        examples.replaceChildren(...(w.examples || []).map(text => {
+            const p = document.createElement('p');
+            p.className = 'mb-2';
+            p.style.whiteSpace = 'pre-wrap';
+            p.textContent = text;
+            return p;
+        }));
         if (revealed) {
             revealArea.classList.add('d-none');
             ratingArea.classList.remove('d-none');
@@ -126,11 +140,10 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     document.addEventListener('keydown', (e) => {
+        if (currentIndex >= words.length) return;  // finished: saving, or waiting for "Try again"
         if (!ratingArea.classList.contains('d-none')) {
-            if (e.key === 'Enter') { e.preventDefault(); recordAndAdvance(3); return; }
-            if (e.key === '1') { e.preventDefault(); recordAndAdvance(2); return; }
-            if (e.key === '2') { e.preventDefault(); recordAndAdvance(1); return; }
-            if (e.key === '3') { e.preventDefault(); recordAndAdvance(0); return; }
+            const btn = ratingArea.querySelector('.btn-rating[data-key="' + CSS.escape(e.key) + '"]');
+            if (btn) { e.preventDefault(); recordAndAdvance(parseInt(btn.dataset.rating)); return; }
         }
         if (!revealArea.classList.contains('d-none')) {
             if (e.key === 'Enter') { e.preventDefault(); reveal(); return; }
@@ -138,16 +151,34 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.key === 'Backspace') { e.preventDefault(); undo(); return; }
     });
 
-    function submitResults() {
-        document.getElementById('sync-overlay').classList.remove('d-none');
-        fetch('/review/apply', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({results: results, theme_id: themeId, direction: direction})
-        })
-        .then(r => r.json())
-        .then(data => { window.location.href = data.redirect; });
+    function postJson(url, body) {
+        return fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: body});
     }
+
+    // The ratings only exist on this page until they are saved, so a failure never leaves it
+    async function submitResults() {
+        const overlay = document.getElementById('sync-overlay');
+        const saveError = document.getElementById('save-error');
+        const body = JSON.stringify({...payload, results: results});
+        overlay.classList.remove('d-none');
+        saveError.classList.add('d-none');
+        try {
+            let response = await postJson(submitUrl, body);
+            if (response.status === 409) {
+                // The server lost its copy of the dictionary: put back this browser's, then try again
+                const backup = localStorage.getItem('wt_backup_' + {{ session.get('file_name') | tojson }});
+                if (backup && (await postJson('/api/restore', backup)).ok) response = await postJson(submitUrl, body);
+            }
+            if (!response.ok) throw new Error('the server answered ' + response.status);
+            window.location.href = (await response.json()).redirect;
+        } catch (e) {
+            overlay.classList.add('d-none');
+            document.getElementById('save-error-text').textContent = 'Not saved yet: ' + e.message + '.';
+            saveError.classList.remove('d-none');
+        }
+    }
+
+    document.getElementById('btn-retry').addEventListener('click', submitResults);
 
     showWord();
 });

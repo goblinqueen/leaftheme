@@ -23,6 +23,7 @@ DEFAULT_STATE = {
     'lt_base': None,        # md5Checksum of leaftheme.json last synced with
     'wt_dirty': False,      # local dictionary has changes not on Drive
     'lt_dirty': False,      # local leaftheme.json has changes not on Drive
+    'last_review': None,    # id of the last review batch applied, so a resent one isn't counted twice
 }
 
 

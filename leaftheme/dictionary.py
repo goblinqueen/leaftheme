@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -32,6 +33,9 @@ NOTE_TYPES = {
     9: 'Transcriptions',
     10: 'Pronunciation',
 }
+EXAMPLES = 4
+# Frequency note, e.g. "freq: {abs: 48018, rel: 10.76, src: PD2018}" (rel = per million words)
+FREQUENCY_NOTE = re.compile(r'freq: \{.*\brel: (\d+(?:\.\d+)?)')
 
 # What a line in removed.txt refers to. The phone only deletes things listed there:
 # something merely missing from the dictionary is kept.
@@ -131,6 +135,19 @@ class Dictionary:
                                    'notes': [{'uid': n.get('uid'), 'text': n.get('l', '')} for n in notes]})
             return result
 
+        def note_texts(self, note_type):
+            return [n['text'] for g in self.notes_by_type() if g['type'] == note_type for n in g['notes']]
+
+        @property
+        def frequency(self):
+            """Occurrences per million words from the word's frequency note, or None."""
+            for group in self.note_groups or []:
+                for note in group.get('lcw') or []:
+                    match = FREQUENCY_NOTE.match(note.get('l') or '')
+                    if match:
+                        return float(match[1])
+            return None
+
         def find_note(self, note_uid):
             """Return the raw (group, note) pair, or (None, None)."""
             for group in self.note_groups or []:
@@ -197,6 +214,7 @@ class Dictionary:
         # Change log of mutations made through this object, as {uid, field, from, to, at}
         # records (see leaftheme/sync.py). field is 'm', 't', 'theme' (theme uid) or
         # 'word' for add (from None) / delete (to None) with a {m, t, theme, notes} snapshot.
+        # 'new_theme' records a theme added (uid is the theme's, to is its name).
         # 'note' records also have note (its uid) and type; from/to are its text (None: no note).
         self.ops = []
 
@@ -205,6 +223,11 @@ class Dictionary:
 
     def theme_by_uid(self, uid):
         return next((t for t in self.themes.values() if t.uid == uid), None)
+
+    def theme_by_name(self, name):
+        """Return the theme with this name (ignoring case and outer spaces), or None."""
+        key = spelling_key(name)
+        return next((t for t in self.themes.values() if spelling_key(t.name) == key), None)
 
     def find_spelling(self, word_str, exclude_uid=None):
         """Return a word with the same normalized spelling (other than exclude_uid), or None."""
@@ -242,12 +265,14 @@ class Dictionary:
     def _next_word_id(self):
         return max(self.words.keys(), default=0) + 1
 
-    def add_theme(self, name):
-        theme = self.Theme({
-            'id': self._next_theme_id(),
-            'l': name,
-        })
+    def add_theme(self, name, uid=None):
+        value = {'id': self._next_theme_id(), 'l': name}
+        if uid:
+            value['uid'] = uid
+        theme = self.Theme(value)
         self.themes[theme.id] = theme
+        self._touch()
+        self._record(theme.uid, 'new_theme', None, name)
         return theme
 
     def add_word(self, theme_id, word_str, translation, uid=None):
