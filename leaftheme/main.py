@@ -146,13 +146,18 @@ def _skipped_rows(skipped, wt_dict):
         current = wt_dict.word_by_uid(s.op['uid']) if wt_dict else None
         if current is not None:
             name = current.word
+        elif field == 'note':
+            name = '(deleted word)'
         else:
             snap = s.op['from'] if field == 'word' and s.op['from'] else s.op['to']
             name = snap['m'] if field == 'word' and snap else (s.op['from'] or '?')
         if field == 'word':
             change = 'add ' + describe(field, s.op['to']) if s.op['from'] is None else 'delete'
         else:
-            label = {'m': 'Finnish', 't': 'Russian', 'theme': 'Theme'}.get(field, field)
+            if field == 'note':
+                label = dictionary.note_type_name(s.op['type'])
+            else:
+                label = {'m': 'Finnish', 't': 'Russian', 'theme': 'Theme'}.get(field, field)
             change = f"{label}: {describe(field, s.op['from'])} → {describe(field, s.op['to'])}"
         rows.append({'word': name, 'word_id': current.id if current is not None else None,
                      'change': change, 'drive': describe(field, s.drive_value), 'reason': s.reason})
@@ -278,8 +283,10 @@ def get_word(word_id):
         _save_dictionary(wt_dict, file_name)
         return flask.redirect(redirect_to or flask.url_for('get_word', word_id=word_id))
 
-    redirect_to = (_safe_next(flask.request.args.get('redirect_to'))
-                   or _safe_next(flask.request.referrer) or '')
+    came_from = _safe_next(flask.request.referrer) or ''
+    if urlsplit(came_from).path == flask.request.path:
+        came_from = ''  # shown again after a save: returning here after a delete would be a 404
+    redirect_to = _safe_next(flask.request.args.get('redirect_to')) or came_from
     return _render_word(wt_dict, word, redirect_to)
 
 
@@ -287,7 +294,49 @@ def _render_word(wt_dict, word, redirect_to, error=None):
     return flask.render_template('word.html',
                                  menu_items=get_menu_items(), word=word,
                                  all_themes=wt_dict.themes.values(),
+                                 note_types=dictionary.NOTE_TYPES,
                                  redirect_to=redirect_to, error=error)
+
+
+def _clean_note(text):
+    """Browsers submit textareas with CRLF line breaks; the app uses LF."""
+    return (text or '').replace('\r\n', '\n').strip()
+
+
+@app.route('/word/<int:word_id>/notes', methods=['POST'])
+@app.route('/word/<int:word_id>/notes/<note_uid>', methods=['POST'])
+@app.route('/word/<int:word_id>/notes/<note_uid>/delete', methods=['POST'], defaults={'delete': True})
+def save_note(word_id, note_uid=None, delete=False):
+    """Add, edit or delete one note, then show the word page again. Empty text changes nothing."""
+    wt_dict, file_name = _load_dictionary()
+    if wt_dict is None:
+        return _missing_dictionary()
+    word = wt_dict.words.get(word_id)
+    if word is None:
+        flask.abort(404)
+
+    text = _clean_note(flask.request.form.get('text'))
+    if note_uid is None:
+        note_type = flask.request.form.get('type', type=int)
+        if note_type not in dictionary.NOTE_TYPES:
+            flask.abort(400)
+        if text:
+            wt_dict.add_note(word_id, note_type, text)
+    else:
+        group, note = word.find_note(note_uid)
+        if note is None:
+            flask.abort(404)
+        if group.get('t') not in dictionary.NOTE_TYPES:
+            flask.abort(400)
+        if delete:
+            for kind, uid in wt_dict.remove_note(word_id, note_uid):
+                _append_removed(kind, uid)
+        elif text and text != _clean_note(note.get('l')):
+            wt_dict.edit_note(word_id, note_uid, text)
+    if wt_dict.ops:
+        _save_dictionary(wt_dict, file_name)
+    redirect_to = _safe_next(flask.request.form.get('redirect_to')) or None
+    return flask.redirect(flask.url_for('get_word', word_id=word_id, redirect_to=redirect_to, _anchor='notes'))
 
 
 @app.route('/glosbe')
@@ -316,7 +365,7 @@ def delete_word(word_id):
         flask.abort(404)
     theme_id = word.theme
     redirect_to = _safe_next(flask.request.form.get('redirect_to')) or ''
-    _append_removed(word)
+    _append_removed(dictionary.REMOVED_WORD, word.uid)
     wt_dict.remove_word(word_id)
     _save_dictionary(wt_dict, file_name)
     if redirect_to:
@@ -666,15 +715,13 @@ def _removed_path():
     return os.path.join(session_dir, REMOVED_FILE_NAME) if session_dir else None
 
 
-def _append_removed(word):
-    """Append a deleted word's entry to the local removed.txt (sent with the next .wt upload)."""
-    from leaftheme.dictionary import _now_iso
+def _append_removed(kind, uid):
+    """Append a deletion (kind: dictionary.REMOVED_*) to the local removed.txt, sent with the next .wt upload."""
     path = _removed_path()
     if not path:
         return
-    line = f'1;{word.uid};{_now_iso()}\n'
-    with open(path, 'a', encoding='utf-8') as f:
-        f.write(line)
+    with open(path, 'a', encoding='utf-8', newline='\n') as f:
+        f.write(dictionary.removed_line(kind, uid))
 
 
 @app.route('/stats')

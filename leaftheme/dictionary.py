@@ -22,6 +22,32 @@ def _parse_iso(s):
     return datetime.fromisoformat(s)
 
 
+# Text notes a word can carry, as the Android app names them. Stored in the word's 'gcl' list:
+# [{uid, t: type, i: position, dm, lcw: [{uid, l: text, i: position, dm}]}]
+NOTE_TYPES = {
+    1: 'Definition',
+    2: 'Conjugation',
+    3: 'Declensions',
+    4: 'Examples',
+    9: 'Transcriptions',
+    10: 'Pronunciation',
+}
+
+# What a line in removed.txt refers to. The phone only deletes things listed there:
+# something merely missing from the dictionary is kept.
+REMOVED_WORD = 1
+REMOVED_NOTE_GROUP = 2
+REMOVED_NOTE = 3
+
+
+def removed_line(kind, uid):
+    return f'{kind};{uid};{_now_iso()}\n'
+
+
+def note_type_name(note_type):
+    return NOTE_TYPES.get(note_type, f'Type {note_type}')
+
+
 def spelling_key(word_str):
     """Normalized Finnish spelling for uniqueness checks (str.strip also drops non-breaking spaces)."""
     return word_str.strip().lower()
@@ -81,7 +107,7 @@ class Dictionary:
             self.correct_answers = value.get('ca')
             self.review_interval = value.get('di')
             self.review_date = value.get('dr')
-            self.grammar_context = value.get('gcl')
+            self.note_groups = value.get('gcl')  # raw 'gcl' list, see NOTE_TYPES
             self.theme = None
             self._extra = {k: v for k, v in value.items() if k not in self._KNOWN_KEYS}
 
@@ -93,6 +119,25 @@ class Dictionary:
 
         def __repr__(self):
             return f"<Word {self.word}>"
+
+        def notes_by_type(self):
+            """Notes in display order: [{type, name, known, notes: [{uid, text}]}], empty groups left out."""
+            result = []
+            for group in sorted(self.note_groups or [], key=lambda g: g.get('i', 0)):
+                notes = sorted(group.get('lcw') or [], key=lambda n: n.get('i', 0))
+                if notes:
+                    result.append({'type': group.get('t'), 'name': note_type_name(group.get('t')),
+                                   'known': group.get('t') in NOTE_TYPES,
+                                   'notes': [{'uid': n.get('uid'), 'text': n.get('l', '')} for n in notes]})
+            return result
+
+        def find_note(self, note_uid):
+            """Return the raw (group, note) pair, or (None, None)."""
+            for group in self.note_groups or []:
+                for note in group.get('lcw') or []:
+                    if note.get('uid') == note_uid:
+                        return group, note
+            return None, None
 
         @staticmethod
         def sm2_calculate(ease_x100, repetitions, interval_days, quality):
@@ -151,7 +196,8 @@ class Dictionary:
 
         # Change log of mutations made through this object, as {uid, field, from, to, at}
         # records (see leaftheme/sync.py). field is 'm', 't', 'theme' (theme uid) or
-        # 'word' for add (from None) / delete (to None) with a {m, t, theme} snapshot.
+        # 'word' for add (from None) / delete (to None) with a {m, t, theme, notes} snapshot.
+        # 'note' records also have note (its uid) and type; from/to are its text (None: no note).
         self.ops = []
 
     def word_by_uid(self, uid):
@@ -167,14 +213,21 @@ class Dictionary:
                      if w.uid != exclude_uid and spelling_key(w.word) == key), None)
 
     def snapshot(self, word):
-        """Comparable {m, t, theme uid} view of a word (None for a missing word)."""
+        """Comparable {m, t, theme uid} view of a word (None for a missing word).
+
+        If the word has notes, also {notes: {note uid: text}}.
+        """
         if word is None:
             return None
         theme = self.themes.get(word.theme)
-        return {'m': word.word, 't': word.translation, 'theme': theme.uid if theme else None}
+        result = {'m': word.word, 't': word.translation, 'theme': theme.uid if theme else None}
+        notes = {n.get('uid'): n.get('l') for g in word.note_groups or [] for n in g.get('lcw') or []}
+        if notes:
+            result['notes'] = notes
+        return result
 
-    def _record(self, uid, field, old, new):
-        self.ops.append({'uid': uid, 'field': field, 'from': old, 'to': new, 'at': _now_iso()})
+    def _record(self, uid, field, old, new, **extra):
+        self.ops.append({'uid': uid, 'field': field, 'from': old, 'to': new, 'at': _now_iso(), **extra})
 
     def _touch(self, word=None):
         """Bump modified dates so the Android app sees the change as newer than its own copy."""
@@ -263,6 +316,64 @@ class Dictionary:
         self._touch()
         return word
 
+    def add_note(self, word_id, note_type, text, uid=None):
+        """Add a note after the word's other notes of the same type. Returns its uid."""
+        if note_type not in NOTE_TYPES:
+            raise ValueError(f"Unknown note type {note_type}")
+        word = self.words[word_id]
+        if word.note_groups is None:
+            word.note_groups = []
+        groups = word.note_groups
+        group = next((g for g in groups if g.get('t') == note_type), None)
+        now = _now_iso()
+        if group is None:
+            group = {'uid': str(uuid.uuid4()), 't': note_type,
+                     'i': max((g.get('i', 0) for g in groups), default=0) + 1, 'dm': now, 'lcw': []}
+            groups.append(group)
+        notes = group.setdefault('lcw', [])
+        note = {'uid': uid or str(uuid.uuid4()), 'l': text,
+                'i': max((n.get('i', 0) for n in notes), default=0) + 1, 'dm': now}
+        notes.append(note)
+        group['dm'] = now
+        self._touch(word)
+        self._record(word.uid, 'note', None, text, note=note['uid'], type=note_type)
+        return note['uid']
+
+    def edit_note(self, word_id, note_uid, text):
+        """Change a note's text. Returns True if it changed."""
+        word = self.words[word_id]
+        group, note = word.find_note(note_uid)
+        if note is None:
+            raise KeyError(f"Note {note_uid} not found")
+        old = note.get('l')
+        if text == old:
+            return False
+        note['l'] = text
+        note['dm'] = group['dm'] = _now_iso()
+        self._touch(word)
+        self._record(word.uid, 'note', old, text, note=note_uid, type=group.get('t'))
+        return True
+
+    def remove_note(self, word_id, note_uid):
+        """Delete a note, and its group if that was the last one in it.
+
+        Returns what was deleted as (kind, uid) pairs for removed.txt.
+        """
+        word = self.words[word_id]
+        group, note = word.find_note(note_uid)
+        if note is None:
+            raise KeyError(f"Note {note_uid} not found")
+        group['lcw'].remove(note)
+        group['dm'] = _now_iso()
+        removed = [(REMOVED_NOTE, note_uid)]
+        if not group['lcw']:
+            word.note_groups.remove(group)
+            if group.get('uid'):
+                removed.append((REMOVED_NOTE_GROUP, group['uid']))
+        self._touch(word)
+        self._record(word.uid, 'note', note.get('l'), None, note=note_uid, type=group.get('t'))
+        return removed
+
     def ensure_theme(self, name):
         """Return theme with given name, creating it if it doesn't exist."""
         for t in self.themes.values():
@@ -289,8 +400,8 @@ class Dictionary:
                 entry['dr'] = w.review_date
             if w.review_interval is not None:
                 entry['di'] = w.review_interval
-            if w.grammar_context is not None:
-                entry['gcl'] = w.grammar_context
+            if w.note_groups:
+                entry['gcl'] = w.note_groups
             entry.update(w._extra)
             lword.append(entry)
 

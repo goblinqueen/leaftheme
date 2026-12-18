@@ -37,7 +37,46 @@
     <button type="submit" class="btn btn-primary btn-sm">Save</button>
 </form>
 
-<form method="post" action="/word/{{ word.id }}/delete" class="mt-2"
+<section id="notes" class="mt-4" style="max-width: 600px;">
+    <h3 class="fs-5">Notes</h3>
+    {% for group in word.notes_by_type() %}
+    <h4 class="small text-muted fw-normal mt-3 mb-1">{{ group.name }}</h4>
+    {% for note in group.notes %}
+    <div class="border-start ps-3 pe-4 mb-2 position-relative">
+        <div class="text-break" style="white-space: pre-wrap;">{{ note.text }}</div>
+        {% if group.known %}
+        <details>
+            <summary class="position-absolute top-0 end-0 px-1 text-muted" style="list-style: none;" title="Edit"
+                     aria-label="Edit note">&#9998;</summary>
+            <form method="post" action="/word/{{ word.id }}/notes/{{ note.uid }}" class="mt-1">
+                <input type="hidden" name="redirect_to" value="{{ redirect_to }}">
+                <textarea name="text" class="form-control mb-2" rows="{{ [note.text.count('\n') + 2, 12] | min }}"
+                          aria-label="{{ group.name }}" required>
+{{ note.text }}</textarea>
+                <button type="submit" class="btn btn-primary btn-sm">Save note</button>
+                <button type="submit" class="btn btn-outline-danger btn-sm" formnovalidate
+                        formaction="/word/{{ word.id }}/notes/{{ note.uid }}/delete"
+                        onclick="return confirm('Delete this note?')">Delete note</button>
+            </form>
+        </details>
+        {% endif %}
+    </div>
+    {% endfor %}
+    {% endfor %}
+
+    <form method="post" action="/word/{{ word.id }}/notes" class="mt-3">
+        <input type="hidden" name="redirect_to" value="{{ redirect_to }}">
+        <select name="type" class="form-select form-select-sm mb-2" style="max-width: 200px;" aria-label="Note type">
+            {% for type, name in note_types.items() %}
+            <option value="{{ type }}" {% if type == 4 %}selected{% endif %}>{{ name }}</option>
+            {% endfor %}
+        </select>
+        <textarea name="text" class="form-control mb-2" rows="2" aria-label="New note" required></textarea>
+        <button type="submit" class="btn btn-outline-primary btn-sm">Add note</button>
+    </form>
+</section>
+
+<form method="post" action="/word/{{ word.id }}/delete" class="mt-4"
       onsubmit="return confirm('Delete {{ word.word }}?')">
     <input type="hidden" name="redirect_to" value="{{ redirect_to }}">
     <button type="submit" class="btn btn-outline-danger btn-sm">Delete word</button>
