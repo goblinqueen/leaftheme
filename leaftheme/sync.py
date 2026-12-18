@@ -9,6 +9,9 @@ Each change is {uid, field, from, to}. For every change, compare what Drive has 
 Changes are applied in order, so a skipped change makes later changes to the same field
 skip too (their `from` is the skipped change's `to`, which never reached G).
 
+Notes are compared one by one (by note uid), so different notes on a word never conflict. Deleting
+a word is skipped if its notes changed on Drive.
+
 Extra rules: Finnish spellings stay unique (an add or spelling edit that would clash with
 another word on Drive is skipped), and a change pointing at a theme that no longer exists is
 skipped. Applied changes go through the Dictionary mutators, so modified dates are bumped and
@@ -19,9 +22,9 @@ import os
 from collections import namedtuple
 
 from . import drive, store
-from .dictionary import Dictionary, _now_iso
+from .dictionary import Dictionary, REMOVED_WORD, removed_line
 
-ReplayResult = namedtuple('ReplayResult', 'applied skipped removed_uids')
+ReplayResult = namedtuple('ReplayResult', 'applied skipped removed_uids removed_notes')
 Skipped = namedtuple('Skipped', 'op reason drive_value')
 # wt / lt: what happened to the dictionary / leaftheme.json —
 # 'unchanged', 'pulled' (Drive → local), 'pushed' (local → Drive) or 'merged' (replayed, then pushed)
@@ -70,9 +73,11 @@ def _sync_dictionary(d, session_dir, state, location):
             removed = _read(os.path.join(session_dir, drive.REMOVED_FILE_NAME))
             action, skipped = 'pushed', []
         else:
-            g = json.loads(drive.read_wt(d.download(location.wt_id)))
+            g_bytes = d.download(location.wt_id)
+            g = json.loads(drive.read_wt(g_bytes))
             if not has_local or not local_changes:
                 _write_dictionary(session_dir, g)
+                store.atomic_write(os.path.join(session_dir, 'dictionary.wt'), g_bytes)  # for debugging
                 state.update(wt_base=remote, wt_dirty=False)
                 _reset_local_log(session_dir)
                 return 'pulled', []
@@ -83,7 +88,8 @@ def _sync_dictionary(d, session_dir, state, location):
                 skipped.append(Skipped({'field': 'unlogged'},
                                        'Local changes made outside the app could not be merged', None))
             data = g_dict.to_dict()
-            removed = ''.join(f'1;{uid};{_now_iso()}\n' for uid in result.removed_uids).encode()
+            removed = ''.join([removed_line(REMOVED_WORD, uid) for uid in result.removed_uids]
+                              + [removed_line(kind, uid) for kind, uid in result.removed_notes]).encode()
             action = 'merged'
             # Drive must not have moved again while we were merging
             if d.metadata(location.wt_id).get('md5Checksum') != remote:
@@ -154,21 +160,21 @@ def replay(d, ops):
     """Apply ops to Dictionary d (in place).
 
     Returns ReplayResult: applied — number of changes applied or already present,
-    skipped — list of Skipped, removed_uids — uids of words deleted by the replay
-    (they belong in removed.txt).
+    skipped — list of Skipped, removed_uids — uids of words deleted by the replay,
+    removed_notes — (kind, uid) of deleted notes and note groups (all belong in removed.txt).
     """
-    applied, skipped, removed_uids = 0, [], []
+    applied, skipped, removed_uids, removed_notes = 0, [], [], []
     for op in ops:
-        outcome = _apply(d, op, removed_uids)
+        outcome = _apply(d, op, removed_uids, removed_notes)
         if isinstance(outcome, Skipped):
             skipped.append(outcome)
         else:
             applied += 1
     d.ops.clear()  # the replay's own mutations are not new local changes
-    return ReplayResult(applied, skipped, removed_uids)
+    return ReplayResult(applied, skipped, removed_uids, removed_notes)
 
 
-def _apply(d, op, removed_uids):
+def _apply(d, op, removed_uids, removed_notes):
     uid, field, old, new = op['uid'], op['field'], op['from'], op['to']
     word = d.word_by_uid(uid)
 
@@ -201,6 +207,9 @@ def _apply(d, op, removed_uids):
         current = word.translation
     elif field == 'theme':
         current = d.snapshot(word)['theme']
+    elif field == 'note':
+        note = word.find_note(op['note'])[1]
+        current = note.get('l') if note is not None else None
     else:
         return Skipped(op, f'Unknown change type {field!r}', None)
 
@@ -216,6 +225,13 @@ def _apply(d, op, removed_uids):
         d.edit_word(word.id, word_str=new)
     elif field == 't':
         d.edit_word(word.id, translation=new)
+    elif field == 'note':
+        if new is None:
+            removed_notes.extend(d.remove_note(word.id, op['note']))
+        elif old is None:
+            d.add_note(word.id, op['type'], new, uid=op['note'])
+        else:
+            d.edit_note(word.id, op['note'], new)
     else:
         theme = d.theme_by_uid(new)
         if theme is None:
