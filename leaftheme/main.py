@@ -2,6 +2,7 @@ import html as _html
 import json
 import os
 import random
+import uuid
 from datetime import timedelta
 from urllib.parse import quote_plus, urlsplit
 
@@ -10,6 +11,7 @@ import flask
 import google_auth_oauthlib.flow
 from . import dictionary
 from . import drive
+from . import sorting
 from . import store
 from . import sync as sync_engine
 import re
@@ -95,13 +97,18 @@ def sync_with_drive():
 
     if next_url and not result.skipped:
         return flask.redirect(next_url)
+    _save_sync_summary(result)
+    return flask.redirect(flask.url_for('sync_result', next=next_url) if next_url
+                          else flask.url_for('sync_result'))
+
+
+def _save_sync_summary(result):
+    """Keep what a sync did for /sync/result."""
     wt_dict, _ = _load_dictionary()
     summary = {'wt': result.wt, 'lt': result.lt,
                'skipped_rows': _skipped_rows(result.skipped, wt_dict)}
     store.atomic_write(os.path.join(flask.session['file_name'], LAST_SYNC_FILE_NAME),
                        json.dumps(summary, ensure_ascii=False))
-    return flask.redirect(flask.url_for('sync_result', next=next_url) if next_url
-                          else flask.url_for('sync_result'))
 
 
 @app.route('/sync/result')
@@ -429,6 +436,13 @@ def test_flashcard():
 # --- Review (Spaced Repetition) flow ---
 
 REVIEW_BATCH_SIZE = 20
+# Buttons on the review card, in keyboard order: Enter, 1, 2, ...
+REVIEW_RATINGS = [(3, 'Easy', 'success'), (2, 'Good', 'primary'), (1, 'Hard', 'warning'), (0, 'Fail', 'danger')]
+
+
+def _script_json(value):
+    """JSON that is safe inside a <script> element."""
+    return json.dumps(value, ensure_ascii=False).replace('</', '<\\/')
 
 
 def _heaven_themes(wt_dict):
@@ -494,29 +508,40 @@ def review_start():
     else:
         words_list = [{'id': w.uid, 'word_id': w.id,
                        'word': w.word, 'translation': w.translation} for w in batch]
-    words_json = json.dumps(words_list, ensure_ascii=False)
 
     return flask.render_template('review_session.html',
                                  menu_items=get_menu_items(),
-                                 words_json=words_json,
-                                 theme_id=theme_id,
-                                 total_due=len(due),
-                                 direction=direction)
+                                 words_json=_script_json(words_list),
+                                 status=f'{len(due)} due total',
+                                 question='How well did you know this?',
+                                 ratings=REVIEW_RATINGS,
+                                 submit_url=flask.url_for('review_apply'),
+                                 payload={'theme_id': theme_id, 'direction': direction,
+                                          'batch_id': str(uuid.uuid4())})
 
 
 @app.route('/review/apply', methods=['POST'])
 def review_apply():
-    """Apply SM-2 ratings, save both files to Drive, redirect to confirmation page."""
+    """Apply SM-2 ratings, save both files to Drive, redirect to confirmation page.
+
+    The page resends a batch when it got no answer, so one that was already applied is only synced.
+    409 if the server lost its copy, see sort_apply."""
+    if _load_dictionary()[0] is None:
+        return flask.jsonify(error='No dictionary on the server'), 409
     data = flask.request.get_json()
     results = data.get('results', {})  # {word_uid: quality}
     theme_id = data.get('theme_id')
     direction = data.get('direction', 'forward')
     srs_key = 'reverse_srs' if direction == 'reverse' else 'forward_srs'
 
-    lt_data = _load_leaftheme()
-    for uid, quality in results.items():
-        _apply_srs(lt_data, srs_key, uid, quality)
-    _save_leaftheme(lt_data)
+    session_dir = flask.session['file_name']
+    batch_id = data.get('batch_id')
+    if batch_id is None or batch_id != store.load_state(session_dir)['last_review']:
+        lt_data = _load_leaftheme()
+        for uid, quality in results.items():
+            _apply_srs(lt_data, srs_key, uid, quality)
+        _save_leaftheme(lt_data)
+        store.update_state(session_dir, last_review=batch_id)
 
     # Sync right away; the ratings are safe locally either way, so a failure is reported, not fatal
     redirect_args = {'direction': direction, 'reviewed': len(results)}
@@ -563,6 +588,80 @@ def review_saved():
                                  remaining=remaining,
                                  direction=direction,
                                  continue_url=flask.url_for('review_start', **continue_args))
+
+
+# --- Sorting game (see sorting.py) ---
+
+SORT_RATINGS = [(2, sorting.THEMES[2], 'success'), (1, sorting.THEMES[1], 'warning'), (0, sorting.THEMES[0], 'danger')]
+SORT_HINTS = {2: 'came up with it', 1: 'recognised it', 0: 'no idea'}
+
+
+@app.route('/sort')
+def sort_overview():
+    """Totals and the button for the next round. After a round, also what it added (r0, r1, r2)."""
+    wt_dict, _ = _load_dictionary()
+    if wt_dict is None:
+        return _missing_dictionary()
+    args = flask.request.args
+    counts = sorting.counts(wt_dict)
+    remaining = len(sorting.queue(wt_dict))
+    done = sum(counts.values())
+    rows = []
+    for rating, name, _ in SORT_RATINGS:
+        theme = wt_dict.theme_by_name(name)
+        rows.append({'name': name, 'hint': SORT_HINTS[rating], 'count': counts[rating],
+                     'theme_id': theme.id if theme else None,
+                     'added': args.get(f'r{rating}', type=int, default=0)})
+    return flask.render_template('sort.html', menu_items=get_menu_items(),
+                                 rows=rows, remaining=remaining,
+                                 percent=round(100 * done / ((done + remaining) or 1), 1),
+                                 round_size=sorting.ROUND_SIZE,
+                                 round_done=any(row['added'] for row in rows),
+                                 sync_error=args.get('sync_error'),
+                                 skipped=args.get('skipped', type=int, default=0))
+
+
+@app.route('/sort/play')
+def sort_play():
+    wt_dict, _ = _load_dictionary()
+    if wt_dict is None:
+        return _missing_dictionary()
+    words = sorting.queue(wt_dict)
+    if not words:
+        return flask.redirect(flask.url_for('sort_overview'))
+    cards = [{'id': w.uid, 'word_id': w.id, 'word': w.translation, 'translation': w.word,
+              'examples': w.note_texts(dictionary.EXAMPLES)} for w in words[:sorting.ROUND_SIZE]]
+    return flask.render_template('review_session.html', menu_items=get_menu_items(),
+                                 words_json=_script_json(cards),
+                                 status=f'{len(words)} to go',
+                                 question='Did you know it?',
+                                 ratings=SORT_RATINGS,
+                                 submit_url=flask.url_for('sort_apply'),
+                                 payload={})
+
+
+@app.route('/sort/apply', methods=['POST'])
+def sort_apply():
+    """Move a round's words to their themes and sync. 409 if the server lost its copy (the page
+    then restores it from the browser's backup and sends the round again)."""
+    wt_dict, file_name = _load_dictionary()
+    if wt_dict is None:
+        return flask.jsonify(error='No dictionary on the server'), 409
+    moved = sorting.apply(wt_dict, flask.request.get_json().get('results', {}))
+    _save_dictionary(wt_dict, file_name)
+
+    # The moves are safe locally either way, so a failed sync is reported, not fatal
+    redirect_args = {f'r{rating}': n for rating, n in moved.items() if n}
+    try:
+        result = _run_sync()
+        if result.skipped:
+            _save_sync_summary(result)
+            redirect_args['skipped'] = len(result.skipped)
+    except drive.NeedsLogin:
+        redirect_args['sync_error'] = 'Google login expired.'
+    except drive.DriveFailure as e:
+        redirect_args['sync_error'] = str(e)
+    return flask.jsonify(status='ok', redirect=flask.url_for('sort_overview', **redirect_args))
 
 
 def _drive():
@@ -1016,7 +1115,6 @@ def api_restore():
 @app.route('/authorize')
 def authorize():
 
-    import uuid
     if 'file_name' not in flask.session:
         file_name = str(uuid.uuid4())
         if not os.path.exists(file_name):
@@ -1105,6 +1203,7 @@ def get_menu_items():
         out.append(('Themes', "/themes"))
         out.append(('Search', "/search"))
         out.append(('Add Word', "/add_word"))
+        out.append(('Sort', "/sort"))
         out.append(('Review', "/review"))
         out.append(('Stats', "/stats"))
         out.append(('Reading', "/reading"))
