@@ -3,7 +3,7 @@
 {% block content %}
 <div class="mt-4 mb-3">
     <small id="progress-text" class="text-muted"></small>
-    <small class="text-muted ms-3">({{ status }})</small>
+    {% if status %}<small class="text-muted ms-3">({{ status }})</small>{% endif %}
     <div class="progress mt-1" style="height: 6px;">
         <div id="progress-bar" class="progress-bar" role="progressbar" style="width: 0%"></div>
     </div>
@@ -18,11 +18,10 @@
             <button id="btn-reveal" class="btn btn-outline-secondary">Reveal <kbd>Enter</kbd></button>
         </div>
 
-        <!-- Translation, examples and rating buttons -->
+        <!-- Translation and rating buttons -->
         <div id="rating-area" class="d-none mt-3">
             <p id="translation-display" class="fs-4 mb-4"></p>
-            <div id="examples" class="text-start text-muted small mb-4 overflow-auto" style="max-height: 200px;"></div>
-            <p class="text-muted small">{{ question }}</p>
+            {% if question %}<p class="text-muted small">{{ question }}</p>{% endif %}
             {% for rating, label, style in ratings %}
             {% set key = 'Enter' if loop.first else loop.index0 | string %}
             <button class="btn btn-{{ style }} {% if not loop.last %}me-2 {% endif %}btn-rating" data-rating="{{ rating }}" data-key="{{ key }}">{{ label }} <kbd>{{ key }}</kbd></button>
@@ -55,7 +54,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const revealBtn = document.getElementById('btn-reveal');
     const ratingArea = document.getElementById('rating-area');
     const translationDisplay = document.getElementById('translation-display');
-    const examples = document.getElementById('examples');
     const progressBar = document.getElementById('progress-bar');
     const progressText = document.getElementById('progress-text');
     const undoBtn = document.getElementById('btn-undo');
@@ -73,13 +71,6 @@ document.addEventListener('DOMContentLoaded', () => {
         wordDisplay.textContent = w.word;
         wordDisplay.href = '/word/' + w.word_id;
         translationDisplay.textContent = w.translation;
-        examples.replaceChildren(...(w.examples || []).map(text => {
-            const p = document.createElement('p');
-            p.className = 'mb-2';
-            p.style.whiteSpace = 'pre-wrap';
-            p.textContent = text;
-            return p;
-        }));
         if (revealed) {
             revealArea.classList.add('d-none');
             ratingArea.classList.remove('d-none');

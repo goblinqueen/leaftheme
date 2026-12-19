@@ -213,7 +213,7 @@ def get_words(theme_id):
     start = (page - 1) * WORDS_PER_PAGE
     return flask.render_template('words.html', menu_items=get_menu_items(), theme=theme,
                                  words=words[start:start + WORDS_PER_PAGE],
-                                 word_count=len(words), page=page, pages=pages)
+                                 page=page, pages=pages)
 
 
 @app.route('/add_word', methods=['GET', 'POST'])
@@ -629,12 +629,10 @@ def sort_play():
     words = sorting.queue(wt_dict)
     if not words:
         return flask.redirect(flask.url_for('sort_overview'))
-    cards = [{'id': w.uid, 'word_id': w.id, 'word': w.translation, 'translation': w.word,
-              'examples': w.note_texts(dictionary.EXAMPLES)} for w in words[:sorting.ROUND_SIZE]]
+    cards = [{'id': w.uid, 'word_id': w.id, 'word': w.translation, 'translation': w.word}
+             for w in words[:sorting.ROUND_SIZE]]
     return flask.render_template('review_session.html', menu_items=get_menu_items(),
                                  words_json=_script_json(cards),
-                                 status=f'{len(words)} to go',
-                                 question='Did you know it?',
                                  ratings=SORT_RATINGS,
                                  submit_url=flask.url_for('sort_apply'),
                                  payload={})
