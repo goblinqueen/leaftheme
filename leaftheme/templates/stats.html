@@ -139,53 +139,67 @@
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
 <script>
-const barOptions = {
-    responsive: true,
-    plugins: { legend: { display: true, position: 'bottom' } },
-    scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
-};
+// The canvas can't see CSS variables, so the theme's colours are read here and the charts
+// are drawn again when another theme is picked
+function drawCharts() {
+    const css = getComputedStyle(document.documentElement);
+    const colour = name => css.getPropertyValue('--lt-' + name).trim();
+    const accent = colour('accent');
+    const faint = accent + '66';
+    Object.values(Chart.instances).forEach(chart => chart.destroy());
+    Chart.defaults.color = colour('muted');
+    Chart.defaults.borderColor = colour('border');
 
-new Chart(document.getElementById('efChart'), {
-    type: 'bar',
-    data: {
-        labels: {{ ef_labels | safe }},
-        datasets: [
-            { label: 'Fi\u2192Ru', data: {{ fwd_ef_data | safe }}, backgroundColor: '#0d6efd' },
-            { label: 'Ru\u2192Fi', data: {{ rev_ef_data | safe }}, backgroundColor: '#0dcaf0' }
-        ]
-    },
-    options: barOptions
-});
-
-new Chart(document.getElementById('intChart'), {
-    type: 'bar',
-    data: {
-        labels: {{ int_labels | safe }},
-        datasets: [
-            { label: 'Fi\u2192Ru', data: {{ fwd_int_data | safe }}, backgroundColor: '#0d6efd' },
-            { label: 'Ru\u2192Fi', data: {{ rev_int_data | safe }}, backgroundColor: '#0dcaf0' }
-        ]
-    },
-    options: barOptions
-});
-
-new Chart(document.getElementById('monthChart'), {
-    type: 'bar',
-    data: {
-        labels: {{ month_labels | safe }},
-        datasets: [{
-            data: {{ month_data | safe }},
-            backgroundColor: '#0d6efd'
-        }]
-    },
-    options: {
+    const barOptions = {
         responsive: true,
-        plugins: { legend: { display: false } },
-        scales: {
-            y: { beginAtZero: true, ticks: { precision: 0 } },
-            x: { ticks: { maxRotation: 45, autoSkip: true, maxTicksLimit: 12 } }
+        plugins: { legend: { display: true, position: 'bottom' } },
+        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+    };
+
+    new Chart(document.getElementById('efChart'), {
+        type: 'bar',
+        data: {
+            labels: {{ ef_labels | safe }},
+            datasets: [
+                { label: 'Fi\u2192Ru', data: {{ fwd_ef_data | safe }}, backgroundColor: accent },
+                { label: 'Ru\u2192Fi', data: {{ rev_ef_data | safe }}, backgroundColor: faint }
+            ]
+        },
+        options: barOptions
+    });
+
+    new Chart(document.getElementById('intChart'), {
+        type: 'bar',
+        data: {
+            labels: {{ int_labels | safe }},
+            datasets: [
+                { label: 'Fi\u2192Ru', data: {{ fwd_int_data | safe }}, backgroundColor: accent },
+                { label: 'Ru\u2192Fi', data: {{ rev_int_data | safe }}, backgroundColor: faint }
+            ]
+        },
+        options: barOptions
+    });
+
+    new Chart(document.getElementById('monthChart'), {
+        type: 'bar',
+        data: {
+            labels: {{ month_labels | safe }},
+            datasets: [{
+                data: {{ month_data | safe }},
+                backgroundColor: accent
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: {
+                y: { beginAtZero: true, ticks: { precision: 0 } },
+                x: { ticks: { maxRotation: 45, autoSkip: true, maxTicksLimit: 12 } }
+            }
         }
-    }
-});
+    });
+}
+drawCharts();
+document.addEventListener('colourschange', drawCharts);
 </script>
 {% endblock %}
