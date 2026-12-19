@@ -4,7 +4,7 @@ Python tools for [WordTheme](http://wordtheme.soregainochi.com/) dictionaries (`
 
 WordTheme is an Android vocabulary app that can sync its dictionary to Google Drive. LeafTheme works on that same file. You can use as much of it as you need:
 
-1. [**Read and edit `.wt` files**](#1-read-and-edit-wt-files) from Python. No Google account needed.
+1. [**Read and edit `.wt` files**](#1-read-and-edit-wt-files) from Python.
 2. [**Sync with Google Drive**](#2-sync-with-google-drive) from your own scripts, merging with changes made on the phone.
 3. [**Run the web UI**](#3-run-the-web-ui) a wab UI on top for my Russian-Finnish tasks, set up for Heroku deployment. Can be used as an example.
 
