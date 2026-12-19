@@ -8,6 +8,10 @@
         <title>LeafTheme</title>
         <!-- Favicon-->
         <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='assets/favicon-local.ico' if request.host.split(':')[0] in ('localhost', '127.0.0.1') else 'assets/favicon.ico') }}" />
+        <!-- Colours picked in the menu (see theme.css). Set before the CSS loads, so the page never flashes -->
+        <script>
+        try { document.documentElement.dataset.theme = localStorage.getItem('lt_colours') || ''; } catch (e) {}
+        </script>
         <!-- Core theme CSS (includes Bootstrap)-->
         <link href="{{ url_for('static', filename='css/styles.css')}}" rel="stylesheet" />
         <link href="{{ url_for('static', filename='css/theme.css')}}" rel="stylesheet" />
@@ -52,6 +56,28 @@
                                         {% endif %}
                                         <div class="dropdown-divider"></div>
                                         <a class="dropdown-item" href="/">Home</a>
+                                        <div class="dropdown-divider"></div>
+                                        <div class="px-3 py-1">
+                                            <label class="small text-muted" for="colour-select">Colours</label>
+                                            <select id="colour-select" class="form-select form-select-sm" autocomplete="off">
+                                                {% for id, name in [
+                                                    ('', 'Classic'),
+                                                    ('forest', 'Forest'),
+                                                    ('nordic', 'Nordic night'),
+                                                    ('aurora', 'Aurora'),
+                                                    ('lingonberry', 'Lingonberry'),
+                                                    ('graphite', 'Graphite'),
+                                                    ('ink', 'Ink'),
+                                                    ('slate', 'Slate'),
+                                                    ('moss', 'Moss'),
+                                                    ('espresso', 'Espresso'),
+                                                    ('winter', 'Finnish winter (light)'),
+                                                    ('birch', 'Birch (light)')
+                                                ] %}
+                                                <option value="{{ id }}">{{ name }}</option>
+                                                {% endfor %}
+                                            </select>
+                                        </div>
                                     </div>
                                 </li>
                             </ul>

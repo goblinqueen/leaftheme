@@ -1,128 +1,257 @@
-/* LeafTheme palette: warm-tinted dark theme, always on (no light variant).
-   Bootstrap hardcodes colors as component-level vars (--bs-btn-bg etc.)
-   rather than referencing the :root vars, so those are overridden explicitly
-   below wherever the component is actually used in this app's templates. */
+/* LeafTheme colours. A colour theme is the six --lt-* variables below; everything else in this
+   file is derived from them, so no rule further down should contain a colour of its own.
+   To add a theme: add a [data-theme] block here and its name to the Colours list in base.html.
+   Accent-coloured surfaces use --lt-bg as their text colour, so the two must contrast. */
 
 :root {
-  --bs-body-bg: #211C17;
-  --bs-body-color: #EDE6DC;
-  --bs-body-bg-rgb: 33, 28, 23;
-  --bs-body-color-rgb: 237, 230, 220;
+  --lt-bg: #211C17;
+  --lt-panel: #2F2820;
+  --lt-text: #EDE6DC;
+  --lt-muted: #AFA495;
+  --lt-accent: #E3A873;
+  --lt-border: #3D342A;
+}
 
-  --bs-primary: #E3A873;
-  --bs-primary-rgb: 227, 168, 115;
-  --bs-link-color: #E3A873;
-  --bs-link-hover-color: #EEC79E;
+/* Dark */
+[data-theme="forest"] {
+  --lt-bg: #141C17;
+  --lt-panel: #1E2A22;
+  --lt-text: #E2EBE4;
+  --lt-muted: #9DB0A3;
+  --lt-accent: #7FD1A0;
+  --lt-border: #2E3D33;
+}
+[data-theme="nordic"] {
+  --lt-bg: #171C26;
+  --lt-panel: #222A38;
+  --lt-text: #E3E9F2;
+  --lt-muted: #9AA8BC;
+  --lt-accent: #88C0E8;
+  --lt-border: #323D50;
+}
+[data-theme="aurora"] {
+  --lt-bg: #15131F;
+  --lt-panel: #211E30;
+  --lt-text: #E9E6F5;
+  --lt-muted: #A7A1BF;
+  --lt-accent: #B79CF2;
+  --lt-border: #353049;
+}
+[data-theme="lingonberry"] {
+  --lt-bg: #1E1618;
+  --lt-panel: #2B2023;
+  --lt-text: #F0E4E6;
+  --lt-muted: #B8A2A6;
+  --lt-accent: #E8788A;
+  --lt-border: #433237;
+}
+[data-theme="graphite"] {
+  --lt-bg: #181818;
+  --lt-panel: #222222;
+  --lt-text: #E6E6E6;
+  --lt-muted: #A0A0A0;
+  --lt-accent: #D0D0D0;
+  --lt-border: #353535;
+}
+[data-theme="ink"] {
+  --lt-bg: #000000;
+  --lt-panel: #101010;
+  --lt-text: #EDEDED;
+  --lt-muted: #999999;
+  --lt-accent: #FFFFFF;
+  --lt-border: #2A2A2A;
+}
+[data-theme="slate"] {
+  --lt-bg: #16191D;
+  --lt-panel: #20252B;
+  --lt-text: #E1E5EA;
+  --lt-muted: #97A1AD;
+  --lt-accent: #B9C6D4;
+  --lt-border: #323A43;
+}
+[data-theme="moss"] {
+  --lt-bg: #161916;
+  --lt-panel: #202520;
+  --lt-text: #E2E6E1;
+  --lt-muted: #9BA59A;
+  --lt-accent: #B5C7B3;
+  --lt-border: #323A32;
+}
+[data-theme="espresso"] {
+  --lt-bg: #1B1816;
+  --lt-panel: #26221F;
+  --lt-text: #E8E3DE;
+  --lt-muted: #A69E96;
+  --lt-accent: #CFC0B0;
+  --lt-border: #3A3430;
+}
 
-  --bs-light: #2B241D;
-  --bs-light-rgb: 43, 36, 29;
-  --bs-white: #2F2820;
-  --bs-white-rgb: 47, 40, 32;
+/* Light */
+[data-theme="winter"] {
+  --lt-bg: #F5F8FB;
+  --lt-panel: #FFFFFF;
+  --lt-text: #1D2733;
+  --lt-muted: #586778;
+  --lt-accent: #00539F;
+  --lt-border: #D5DEE8;
+}
+[data-theme="birch"] {
+  --lt-bg: #FAF6EE;
+  --lt-panel: #FFFDF8;
+  --lt-text: #2E2A24;
+  --lt-muted: #6B6457;
+  --lt-accent: #2F7D4F;
+  --lt-border: #E2DACA;
+}
 
-  --bs-border-color: #3D342A;
-  --bs-border-color-translucent: rgba(237, 230, 220, 0.12);
+/* Derived shades */
+:root {
+  --lt-bar: color-mix(in srgb, var(--lt-panel) 70%, var(--lt-bg));
+  --lt-accent-hover: color-mix(in srgb, var(--lt-accent) 75%, var(--lt-text));
+  --lt-accent-active: color-mix(in srgb, var(--lt-accent) 85%, var(--lt-bg));
+}
+
+/* Bootstrap hardcodes colors as component-level vars (--bs-btn-bg etc.) rather than referencing
+   the :root vars, so those are overridden explicitly below wherever the component is used. */
+:root {
+  --bs-body-bg: var(--lt-bg);
+  --bs-body-color: var(--lt-text);
+  --bs-primary: var(--lt-accent);
+  --bs-link-color: var(--lt-accent);
+  --bs-link-hover-color: var(--lt-accent-hover);
+  --bs-light: var(--lt-bar);
+  --bs-white: var(--lt-panel);
+  --bs-border-color: var(--lt-border);
+  --bs-border-color-translucent: color-mix(in srgb, var(--lt-text) 12%, transparent);
+}
+
+/* These utilities are built from --bs-*-rgb number triplets, which can't come from a hex colour */
+.bg-light { background-color: var(--lt-bar) !important; }
+.bg-white { background-color: var(--lt-panel) !important; }
+.bg-primary { background-color: var(--lt-accent) !important; }
+.text-primary { color: var(--lt-accent) !important; }
+.badge.bg-primary { color: var(--lt-bg); }
+
+/* Bootstrap's yellow is unreadable as text on a light background */
+[data-theme="winter"] .text-warning,
+[data-theme="birch"] .text-warning {
+  color: color-mix(in srgb, var(--bs-warning) 60%, black) !important;
+}
+
+.progress {
+  --bs-progress-bg: var(--lt-border);
+  --bs-progress-bar-bg: var(--lt-accent);
 }
 
 .text-muted {
-  color: #AFA495 !important;
+  color: var(--lt-muted) !important;
+}
+
+.btn-primary,
+.btn-outline-primary {
+  --bs-btn-focus-box-shadow: 0 0 0 0.25rem color-mix(in srgb, var(--lt-accent) 50%, transparent);
 }
 
 .btn-primary {
-  --bs-btn-color: #211C17;
-  --bs-btn-bg: #E3A873;
-  --bs-btn-border-color: #E3A873;
-  --bs-btn-hover-color: #211C17;
-  --bs-btn-hover-bg: #EEC79E;
-  --bs-btn-hover-border-color: #EEC79E;
-  --bs-btn-active-bg: #D89257;
-  --bs-btn-active-border-color: #D89257;
-  --bs-btn-focus-shadow-rgb: 227, 168, 115;
+  --bs-btn-color: var(--lt-bg);
+  --bs-btn-bg: var(--lt-accent);
+  --bs-btn-border-color: var(--lt-accent);
+  --bs-btn-hover-color: var(--lt-bg);
+  --bs-btn-hover-bg: var(--lt-accent-hover);
+  --bs-btn-hover-border-color: var(--lt-accent-hover);
+  --bs-btn-active-bg: var(--lt-accent-active);
+  --bs-btn-active-border-color: var(--lt-accent-active);
 }
 
 .btn-outline-primary {
-  --bs-btn-color: #E3A873;
-  --bs-btn-border-color: #E3A873;
-  --bs-btn-hover-color: #211C17;
-  --bs-btn-hover-bg: #E3A873;
-  --bs-btn-hover-border-color: #E3A873;
-  --bs-btn-active-bg: #D89257;
-  --bs-btn-active-border-color: #D89257;
-  --bs-btn-focus-shadow-rgb: 227, 168, 115;
+  --bs-btn-color: var(--lt-accent);
+  --bs-btn-border-color: var(--lt-accent);
+  --bs-btn-hover-color: var(--lt-bg);
+  --bs-btn-hover-bg: var(--lt-accent);
+  --bs-btn-hover-border-color: var(--lt-accent);
+  --bs-btn-active-bg: var(--lt-accent-active);
+  --bs-btn-active-border-color: var(--lt-accent-active);
 }
 
 .list-group {
-  --bs-list-group-color: #EDE6DC;
-  --bs-list-group-bg: #2F2820;
-  --bs-list-group-border-color: #3D342A;
-  --bs-list-group-action-color: #EDE6DC;
-  --bs-list-group-action-hover-color: #EDE6DC;
-  --bs-list-group-action-hover-bg: #3D342A;
-  --bs-list-group-action-active-color: #211C17;
-  --bs-list-group-action-active-bg: #E3A873;
-  --bs-list-group-disabled-color: #AFA495;
-  --bs-list-group-disabled-bg: #2F2820;
-  --bs-list-group-active-color: #211C17;
-  --bs-list-group-active-bg: #E3A873;
-  --bs-list-group-active-border-color: #E3A873;
+  --bs-list-group-color: var(--lt-text);
+  --bs-list-group-bg: var(--lt-panel);
+  --bs-list-group-border-color: var(--lt-border);
+  --bs-list-group-action-color: var(--lt-text);
+  --bs-list-group-action-hover-color: var(--lt-text);
+  --bs-list-group-action-hover-bg: var(--lt-border);
+  --bs-list-group-action-active-color: var(--lt-bg);
+  --bs-list-group-action-active-bg: var(--lt-accent);
+  --bs-list-group-disabled-color: var(--lt-muted);
+  --bs-list-group-disabled-bg: var(--lt-panel);
+  --bs-list-group-active-color: var(--lt-bg);
+  --bs-list-group-active-bg: var(--lt-accent);
+  --bs-list-group-active-border-color: var(--lt-accent);
 }
 
 .list-group-item-light {
-  color: #AFA495;
-  background-color: #2B241D;
+  color: var(--lt-muted);
+  background-color: var(--lt-bar);
 }
 .list-group-item-light.list-group-item-action:hover,
 .list-group-item-light.list-group-item-action:focus {
-  color: #AFA495;
-  background-color: #3D342A;
+  color: var(--lt-muted);
+  background-color: var(--lt-border);
 }
 .list-group-item-light.list-group-item-action.active {
-  color: #211C17;
-  background-color: #AFA495;
-  border-color: #AFA495;
+  color: var(--lt-bg);
+  background-color: var(--lt-muted);
+  border-color: var(--lt-muted);
 }
 
 .card {
-  --bs-card-bg: #2F2820;
+  --bs-card-bg: var(--lt-panel);
 }
 
 .form-control,
 .form-select {
-  color: #EDE6DC;
-  background-color: #2F2820;
-  border-color: #3D342A;
+  color: var(--lt-text);
+  background-color: var(--lt-panel);
+  border-color: var(--lt-border);
 }
 .form-control:focus,
 .form-select:focus {
-  color: #EDE6DC;
-  background-color: #2F2820;
-  border-color: #E3A873;
-  box-shadow: 0 0 0 0.25rem rgba(227, 168, 115, 0.25);
+  color: var(--lt-text);
+  background-color: var(--lt-panel);
+  border-color: var(--lt-accent);
+  box-shadow: 0 0 0 0.25rem color-mix(in srgb, var(--lt-accent) 25%, transparent);
 }
 .form-control::-moz-placeholder,
 .form-control::placeholder {
-  color: #AFA495;
+  color: var(--lt-muted);
 }
 .form-select {
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23AFA495' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23999' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
 }
 
 .navbar {
-  --bs-navbar-color: rgba(237, 230, 220, 0.75);
-  --bs-navbar-hover-color: #EDE6DC;
-  --bs-navbar-brand-color: #EDE6DC;
-  --bs-navbar-brand-hover-color: #EDE6DC;
-  --bs-navbar-toggler-border-color: rgba(237, 230, 220, 0.15);
-  --bs-navbar-toggler-icon-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3e%3cpath stroke='rgba%28237, 230, 220, 0.75%29' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/%3e%3c/svg%3e");
+  --bs-navbar-color: color-mix(in srgb, var(--lt-text) 75%, transparent);
+  --bs-navbar-hover-color: var(--lt-text);
+  --bs-navbar-brand-color: var(--lt-text);
+  --bs-navbar-brand-hover-color: var(--lt-text);
+  --bs-navbar-toggler-border-color: color-mix(in srgb, var(--lt-text) 15%, transparent);
+}
+
+/* Drawn as a mask, because an SVG in a data: URI can't use the variables */
+.navbar-toggler-icon {
+  background: color-mix(in srgb, var(--lt-text) 75%, transparent);
+  -webkit-mask: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3e%3cpath stroke='black' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/%3e%3c/svg%3e") center / 100% no-repeat;
+  mask: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3e%3cpath stroke='black' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/%3e%3c/svg%3e") center / 100% no-repeat;
 }
 
 .dropdown-menu {
-  --bs-dropdown-color: #EDE6DC;
-  --bs-dropdown-bg: #2F2820;
-  --bs-dropdown-border-color: #3D342A;
-  --bs-dropdown-link-color: #EDE6DC;
-  --bs-dropdown-link-hover-color: #EDE6DC;
-  --bs-dropdown-link-hover-bg: #3D342A;
-  --bs-dropdown-link-active-color: #211C17;
-  --bs-dropdown-link-active-bg: #E3A873;
-  --bs-dropdown-header-color: #AFA495;
+  --bs-dropdown-color: var(--lt-text);
+  --bs-dropdown-bg: var(--lt-panel);
+  --bs-dropdown-border-color: var(--lt-border);
+  --bs-dropdown-link-color: var(--lt-text);
+  --bs-dropdown-link-hover-color: var(--lt-text);
+  --bs-dropdown-link-hover-bg: var(--lt-border);
+  --bs-dropdown-link-active-color: var(--lt-bg);
+  --bs-dropdown-link-active-bg: var(--lt-accent);
+  --bs-dropdown-header-color: var(--lt-muted);
 }

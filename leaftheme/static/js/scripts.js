@@ -23,4 +23,16 @@ window.addEventListener('DOMContentLoaded', event => {
         });
     }
 
+    // Colour theme: kept in this browser, applied by base.html on every page
+    const colourSelect = document.querySelector('#colour-select');
+    if (colourSelect) {
+        colourSelect.value = document.documentElement.dataset.theme || '';
+        if (colourSelect.selectedIndex < 0) colourSelect.value = '';  // a theme that no longer exists
+        colourSelect.addEventListener('change', () => {
+            document.documentElement.dataset.theme = colourSelect.value;
+            try { localStorage.setItem('lt_colours', colourSelect.value); } catch (e) {}
+            document.dispatchEvent(new Event('colourschange'));
+        });
+    }
+
 });
