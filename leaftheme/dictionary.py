@@ -33,7 +33,6 @@ NOTE_TYPES = {
     9: 'Transcriptions',
     10: 'Pronunciation',
 }
-EXAMPLES = 4
 # Frequency note, e.g. "freq: {abs: 48018, rel: 10.76, src: PD2018}" (rel = per million words)
 FREQUENCY_NOTE = re.compile(r'freq: \{.*\brel: (\d+(?:\.\d+)?)')
 
@@ -134,9 +133,6 @@ class Dictionary:
                                    'known': group.get('t') in NOTE_TYPES,
                                    'notes': [{'uid': n.get('uid'), 'text': n.get('l', '')} for n in notes]})
             return result
-
-        def note_texts(self, note_type):
-            return [n['text'] for g in self.notes_by_type() if g['type'] == note_type for n in g['notes']]
 
         @property
         def frequency(self):
