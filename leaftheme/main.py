@@ -420,6 +420,30 @@ def test_flashcard():
                                  done_url=_safe_next(flask.request.args.get('return_url')) or '/themes')
 
 
+# --- Saving a batch of cards (Review and Sort; the page is review_session.html) ---
+
+def _sync_batch():
+    """Sync a batch that is already saved locally, so a failure is reported, not fatal.
+    Returns (SyncResult or None, error message or None)."""
+    try:
+        return _run_sync(), None
+    except drive.NeedsLogin:
+        return None, 'Google login expired.'
+    except drive.DriveFailure as e:
+        return None, str(e)
+
+
+def _after_batch(then, more, next_url, stop_url, report_url, trouble=False):
+    """Where to go after a batch. `then` is the ending screen's button, 'next' or 'stop'.
+    The report page comes up when something went wrong or no cards are left."""
+    if not trouble:
+        if then == 'stop':
+            return stop_url
+        if then == 'next' and more:
+            return next_url
+    return report_url
+
+
 # --- Review (Spaced Repetition) flow ---
 
 REVIEW_BATCH_SIZE = 20
@@ -463,6 +487,14 @@ def review_pick():
                                  total_rev=total_rev)
 
 
+def _review_due(wt_dict, direction, theme_id=None):
+    """Words due in one direction. Only Heaven themes take part in SRS review."""
+    srs_key = 'reverse_srs' if direction == 'reverse' else 'forward_srs'
+    lt_data = _load_leaftheme()
+    return [w for t in _heaven_themes(wt_dict) if theme_id in (None, t.id)
+            for w in _srs_due_words(wt_dict, lt_data, srs_key, t.id)]
+
+
 @app.route('/review/start')
 def review_start():
     wt_dict, file_name = _load_dictionary()
@@ -471,18 +503,7 @@ def review_start():
 
     theme_id = flask.request.args.get('theme_id', type=int)
     direction = flask.request.args.get('direction', 'forward')
-    srs_key = 'reverse_srs' if direction == 'reverse' else 'forward_srs'
-
-    lt_data = _load_leaftheme()
-
-    # SRS only applies to Heaven themes
-    if theme_id is not None:
-        due = _srs_due_words(wt_dict, lt_data, srs_key, theme_id)
-    else:
-        due = []
-        for t in _heaven_themes(wt_dict):
-            due.extend(_srs_due_words(wt_dict, lt_data, srs_key, t.id))
-
+    due = _review_due(wt_dict, direction, theme_id)
     if not due:
         return flask.render_template('review_done.html',
                                      menu_items=get_menu_items(),
@@ -509,7 +530,7 @@ def review_start():
 
 @app.route('/review/apply', methods=['POST'])
 def review_apply():
-    """Apply SM-2 ratings, save both files to Drive, redirect to confirmation page.
+    """Apply SM-2 ratings, save both files to Drive, then go on as _after_batch says.
 
     The page resends a batch when it got no answer, so one that was already applied is only synced.
     409 if the server lost its copy, see sort_apply."""
@@ -530,19 +551,14 @@ def review_apply():
         _save_leaftheme(lt_data)
         store.update_state(session_dir, last_review=batch_id)
 
-    # Sync right away; the ratings are safe locally either way, so a failure is reported, not fatal
-    redirect_args = {'direction': direction, 'reviewed': len(results)}
-    try:
-        _run_sync()
-    except drive.NeedsLogin:
-        redirect_args['sync_error'] = 'Google login expired.'
-    except drive.DriveFailure as e:
-        redirect_args['sync_error'] = str(e)
-
-    if theme_id is not None:
-        redirect_args['theme_id'] = theme_id
-    return flask.jsonify(status='ok', reviewed=len(results),
-                         redirect=flask.url_for('review_saved', **redirect_args))
+    _, error = _sync_batch()
+    return flask.jsonify(status='ok', reviewed=len(results), redirect=_after_batch(
+        data.get('then'), more=_review_due(_load_dictionary()[0], direction, theme_id),
+        next_url=flask.url_for('review_start', direction=direction, theme_id=theme_id),
+        stop_url=flask.url_for('review_pick'),
+        report_url=flask.url_for('review_saved', direction=direction, theme_id=theme_id,
+                                 reviewed=len(results), sync_error=error),
+        trouble=error))
 
 
 @app.route('/review/saved')
@@ -555,14 +571,7 @@ def review_saved():
 
     # Count remaining due words so the button shows the number
     wt_dict, _ = _load_dictionary()
-    remaining = 0
-    if wt_dict is not None:
-        lt_data = _load_leaftheme()
-        srs_key = 'reverse_srs' if direction == 'reverse' else 'forward_srs'
-        heaven_uids = {w.uid for t in _heaven_themes(wt_dict) for w in t.words.values()}
-        due = [w for w in _srs_due_words(wt_dict, lt_data, srs_key, theme_id)
-               if w.uid in heaven_uids]
-        remaining = len(due)
+    remaining = len(_review_due(wt_dict, direction, theme_id)) if wt_dict is not None else 0
 
     continue_args = {'direction': direction}
     if theme_id is not None:
@@ -632,21 +641,20 @@ def sort_apply():
     wt_dict, file_name = _load_dictionary()
     if wt_dict is None:
         return flask.jsonify(error='No dictionary on the server'), 409
-    moved = sorting.apply(wt_dict, flask.request.get_json().get('results', {}))
+    data = flask.request.get_json()
+    moved = sorting.apply(wt_dict, data.get('results', {}))
     _save_dictionary(wt_dict, file_name)
 
-    # The moves are safe locally either way, so a failed sync is reported, not fatal
-    redirect_args = {f'r{rating}': n for rating, n in moved.items() if n}
-    try:
-        result = _run_sync()
-        if result.skipped:
-            _save_sync_summary(result)
-            redirect_args['skipped'] = len(result.skipped)
-    except drive.NeedsLogin:
-        redirect_args['sync_error'] = 'Google login expired.'
-    except drive.DriveFailure as e:
-        redirect_args['sync_error'] = str(e)
-    return flask.jsonify(status='ok', redirect=flask.url_for('sort_overview', **redirect_args))
+    result, error = _sync_batch()
+    skipped = len(result.skipped) if result else 0
+    if skipped:
+        _save_sync_summary(result)
+    totals_url = flask.url_for('sort_overview', **{f'r{rating}': n for rating, n in moved.items() if n},
+                               skipped=skipped or None, sync_error=error)
+    return flask.jsonify(status='ok', redirect=_after_batch(
+        data.get('then'), more=sorting.queue(_load_dictionary()[0]),
+        next_url=flask.url_for('sort_play'), stop_url=totals_url, report_url=totals_url,
+        trouble=error or skipped))
 
 
 def _drive():
