@@ -2,8 +2,9 @@
 {# The flashcard screen, shared by Review, Sort and Test Flashcard. The route passes:
    words_json  cards: [{id, word_id, word, translation}]
    ratings     buttons after the reveal: [(rating, label, style)], keys Enter, 1, 2, ...
-   then either submit_url + payload (POST {...payload, results: {id: rating}} when finished)
-   or done_url (nothing is saved, just go there)
+   then either submit_url + payload: an ending screen after the last card, where a misclick can still
+   be undone, then POST {...payload, results: {id: rating}, then: 'next' or 'stop' (the button)}
+   or done_url: nothing is saved, just go there
    status, question  optional texts #}
 
 {% block content %}
@@ -16,7 +17,7 @@
 </div>
 
 <div class="card mx-auto mt-4" style="max-width: 500px;">
-    <div class="card-body text-center py-5">
+    <div id="word-area" class="card-body text-center py-5">
         <h2 class="card-title mb-4"><a id="word-display" href="#" class="text-decoration-none text-reset"></a></h2>
 
         <!-- Reveal button -->
@@ -34,6 +35,15 @@
             {% endfor %}
         </div>
     </div>
+    {% if submit_url %}
+    <div id="end-area" class="card-body text-center py-5 d-none">
+        <h2 class="card-title mb-4">Batch done</h2>
+        <button class="btn btn-primary btn-end" data-then="next">Save and next <kbd>Enter</kbd></button>
+        <div class="mt-3">
+            <button class="btn btn-link btn-sm text-muted btn-end" data-then="stop">Save and stop</button>
+        </div>
+    </div>
+    {% endif %}
 </div>
 
 <div id="save-error" class="alert alert-warning mx-auto mt-3 d-none" style="max-width: 500px;">
@@ -53,8 +63,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const payload = {{ payload | default({}) | tojson }};
     const doneUrl = {{ done_url | default(none) | tojson }};
     let currentIndex = 0;
+    let saving = false;     // a save is on its way
+    let submitted = false;  // the server may have the ratings already, so they can't change any more
+    let endShownAt = 0;
     const results = {};
 
+    const wordArea = document.getElementById('word-area');
+    const endArea = document.getElementById('end-area');  // null when there is nothing to save
     const wordDisplay = document.getElementById('word-display');
 
     const revealArea = document.getElementById('reveal-area');
@@ -74,6 +89,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function showWord(revealed = false) {
+        wordArea.classList.remove('d-none');
+        if (endArea) endArea.classList.add('d-none');
         const w = words[currentIndex];
         wordDisplay.textContent = w.word;
         wordDisplay.href = '/word/' + w.word_id;
@@ -114,15 +131,29 @@ document.addEventListener('DOMContentLoaded', () => {
             currentIndex++;
             if (currentIndex < words.length) {
                 showWord();
+            } else if (endArea) {
+                showEnd();
             } else {
-                undoBtn.classList.add('invisible');
-                submitResults();
+                window.location.href = doneUrl;
             }
         }, 200);
     }
 
+    // Same card element, so the last answer's glow fades out over it
+    function showEnd() {
+        wordArea.classList.add('d-none');
+        endArea.classList.remove('d-none');
+        endShownAt = Date.now();
+    }
+
+    function finish(then) {
+        if (Date.now() - endShownAt < 500) return;  // a double press on the last card
+        payload.then = then;
+        submitResults();
+    }
+
     function undo() {
-        if (animating || currentIndex === 0) return;
+        if (animating || submitted || currentIndex === 0) return;
         currentIndex--;
         delete results[words[currentIndex].id];
         card.style.transition = 'none';
@@ -137,8 +168,17 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.addEventListener('click', () => recordAndAdvance(parseInt(btn.dataset.rating)));
     });
 
+    document.querySelectorAll('.btn-end').forEach(btn => {
+        btn.addEventListener('click', () => finish(btn.dataset.then));
+    });
+
     document.addEventListener('keydown', (e) => {
-        if (currentIndex >= words.length) return;  // finished: saving, or waiting for "Try again"
+        if (currentIndex >= words.length) {  // finished: ending screen, saving, or waiting for "Try again"
+            if (!endArea) return;
+            if (e.key === 'Backspace') { e.preventDefault(); undo(); }
+            if (e.key === 'Enter' && !e.target.closest('a, button')) { e.preventDefault(); if (!e.repeat) finish('next'); }
+            return;
+        }
         if (!ratingArea.classList.contains('d-none')) {
             const btn = ratingArea.querySelector('.btn-rating[data-key="' + CSS.escape(e.key) + '"]');
             if (btn) { e.preventDefault(); recordAndAdvance(parseInt(btn.dataset.rating)); return; }
@@ -155,10 +195,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // The ratings only exist on this page until they are saved, so a failure never leaves it
     async function submitResults() {
-        if (!submitUrl) {
-            window.location.href = doneUrl;
-            return;
-        }
+        if (saving) return;
+        saving = submitted = true;
+        undoBtn.classList.add('invisible');
         const overlay = document.getElementById('sync-overlay');
         const saveError = document.getElementById('save-error');
         const body = JSON.stringify({...payload, results: results});
@@ -174,6 +213,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!response.ok) throw new Error('the server answered ' + response.status);
             window.location.href = (await response.json()).redirect;
         } catch (e) {
+            saving = false;
             overlay.classList.add('d-none');
             document.getElementById('save-error-text').textContent = 'Not saved yet: ' + e.message + '.';
             saveError.classList.remove('d-none');
