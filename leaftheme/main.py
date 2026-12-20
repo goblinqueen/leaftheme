@@ -403,34 +403,21 @@ def search():
                                  menu_items=get_menu_items(), query=query, results=results)
 
 
-def _load_words_json(word_ids_str):
-    """Load dictionary and return (words_json_str, error_response_or_None)."""
-    file_name = flask.session.get('file_name', '_none_') + '/' + DICTIONARY_FILE_NAME
-    if not os.path.exists(file_name):
-        return None, _missing_dictionary()
-    with open(file_name, encoding="utf8") as f:
-        wt_dict = dictionary.Dictionary(json.load(f))
-    ids = [int(x) for x in word_ids_str.split(',') if x.strip()]
-    words_list = []
-    for wid in ids:
-        if wid in wt_dict.words:
-            w = wt_dict.words[wid]
-            words_list.append({'id': w.id, 'word': w.word, 'translation': w.translation})
-    if not words_list:
-        return None, ('No valid word IDs', 400)
-    return json.dumps(words_list, ensure_ascii=False), None
-
-
 @app.route('/test/flashcard')
 def test_flashcard():
-    word_ids_str = flask.request.args.get('word_ids', '')
-    return_url = _safe_next(flask.request.args.get('return_url')) or '/themes'
-    words_json, err = _load_words_json(word_ids_str)
-    if err:
-        return err
-    return flask.render_template('test_flashcard.html',
-                                 menu_items=get_menu_items(),
-                                 words_json=words_json, return_url=return_url)
+    """Flip through the given words. Nothing is rated or saved, then back to return_url."""
+    wt_dict, _ = _load_dictionary()
+    if wt_dict is None:
+        return _missing_dictionary()
+    ids = [int(x) for x in flask.request.args.get('word_ids', '').split(',') if x.strip()]
+    cards = [{'id': w.uid, 'word_id': w.id, 'word': w.word, 'translation': w.translation}
+             for w in (wt_dict.words.get(i) for i in ids) if w]
+    if not cards:
+        return 'No valid word IDs', 400
+    return flask.render_template('review_session.html', menu_items=get_menu_items(),
+                                 words_json=_script_json(cards),
+                                 ratings=[(0, 'Next', 'primary')],
+                                 done_url=_safe_next(flask.request.args.get('return_url')) or '/themes')
 
 
 # --- Review (Spaced Repetition) flow ---

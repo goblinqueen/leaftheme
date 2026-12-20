@@ -1,4 +1,10 @@
 {% extends 'base.html' %}
+{# The flashcard screen, shared by Review, Sort and Test Flashcard. The route passes:
+   words_json  cards: [{id, word_id, word, translation}]
+   ratings     buttons after the reveal: [(rating, label, style)], keys Enter, 1, 2, ...
+   then either submit_url + payload (POST {...payload, results: {id: rating}} when finished)
+   or done_url (nothing is saved, just go there)
+   status, question  optional texts #}
 
 {% block content %}
 <div class="mt-4 mb-3">
@@ -43,8 +49,9 @@
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     const words = JSON.parse(document.getElementById('words-data').textContent);
-    const submitUrl = {{ submit_url | tojson }};
-    const payload = {{ payload | tojson }};
+    const submitUrl = {{ submit_url | default(none) | tojson }};  // none: nothing to save
+    const payload = {{ payload | default({}) | tojson }};
+    const doneUrl = {{ done_url | default(none) | tojson }};
     let currentIndex = 0;
     const results = {};
 
@@ -148,6 +155,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // The ratings only exist on this page until they are saved, so a failure never leaves it
     async function submitResults() {
+        if (!submitUrl) {
+            window.location.href = doneUrl;
+            return;
+        }
         const overlay = document.getElementById('sync-overlay');
         const saveError = document.getElementById('save-error');
         const body = JSON.stringify({...payload, results: results});
