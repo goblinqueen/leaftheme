@@ -186,6 +186,12 @@ def read_wt(data):
         raise DriveFailure(f'The .wt file on Google Drive is not a readable dictionary: {e}') from e
 
 
+def read_removed(data):
+    """Return the removed.txt bytes from a .wt archive (empty if it has none)."""
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        return zf.read(REMOVED_FILE_NAME) if REMOVED_FILE_NAME in zf.namelist() else b''
+
+
 def build_wt(dictionary_bytes, removed_bytes=b''):
     """Zip dictionary.txt + removed.txt into a .wt archive the Android app can read."""
     buf = io.BytesIO()
